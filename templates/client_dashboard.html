@@ -159,17 +159,30 @@ Fill in all applicant information.
 
 </p>
 
-<form action="/predict" method="POST">
+{% with messages = get_flashed_messages(with_categories=true) %}
+    {% if messages %}
+        {% for category, message in messages %}
+            <div class="alert {{ category }}">
+                {{ message }}
+            </div>
+        {% endfor %}
+    {% endif %}
+{% endwith %}  
+
+<form action="{{ url_for('predict') }}" method="POST">
 
 <div class="grid">
 
     <!-- Age -->
     <div class="input-box">
         <label>Age</label>
-        <input type="number"
-               name="person_age"
-               value="{{ application.person_age if application else '' }}"
-               required>
+        <input
+    type="number"
+    name="person_age"
+    value="{{ application.person_age if application else '' }}"
+    min="18"
+    max="100"
+    required>
     </div>
 
     <!-- Annual Income -->
@@ -178,6 +191,7 @@ Fill in all applicant information.
         <input type="number"
                name="person_income"
                value="{{ application.person_income if application else '' }}"
+                  min="1001"
                required>
     </div>
 
@@ -187,6 +201,7 @@ Fill in all applicant information.
         <input type="number"
                name="person_emp_exp"
                value="{{ application.person_emp_exp if application else '' }}"
+                 min="0"
                required>
     </div>
 
@@ -196,6 +211,7 @@ Fill in all applicant information.
         <input type="number"
                name="loan_amnt"
                value="{{ application.loan_amount if application else '' }}"
+                  min="1001"
                required>
     </div>
 
@@ -206,6 +222,8 @@ Fill in all applicant information.
                step="0.01"
                name="loan_int_rate"
                value="{{ application.interest_rate if application else '' }}"
+               min="1"
+    max="100"
                required>
     </div>
 
@@ -216,6 +234,8 @@ Fill in all applicant information.
                step="0.01"
                name="loan_percent_income"
                value="{{ application.loan_percent_income if application else '' }}"
+                min="0"
+    max="1"
                required>
     </div>
 
@@ -225,6 +245,8 @@ Fill in all applicant information.
         <input type="number"
                name="cb_person_cred_hist_length"
                value="{{ application.credit_history_length if application else '' }}"
+                min="0"
+    max="100"
                required>
     </div>
 
@@ -234,6 +256,8 @@ Fill in all applicant information.
         <input type="number"
                name="credit_score"
                value="{{ application.credit_score if application else '' }}"
+                min="0"
+    max="100"
                required>
     </div>
 
