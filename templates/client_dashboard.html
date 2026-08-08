@@ -162,12 +162,12 @@ Fill in all applicant information.
 {% with messages = get_flashed_messages(with_categories=true) %}
     {% if messages %}
         {% for category, message in messages %}
-            <div class="alert {{ category }}">
+            <div class="flash-message {{ category }}">
                 {{ message }}
             </div>
         {% endfor %}
     {% endif %}
-{% endwith %}  
+{% endwith %}
 
 <form action="{{ url_for('predict') }}" method="POST">
 
@@ -180,8 +180,8 @@ Fill in all applicant information.
     type="number"
     name="person_age"
     value="{{ application.person_age if application else '' }}"
-    min="18"
-    max="100"
+  min="18"
+    max="100" 
     required>
     </div>
 
@@ -246,7 +246,7 @@ Fill in all applicant information.
                name="cb_person_cred_hist_length"
                value="{{ application.credit_history_length if application else '' }}"
                 min="0"
-    max="100"
+    max="1000"
                required>
     </div>
 
@@ -257,7 +257,7 @@ Fill in all applicant information.
                name="credit_score"
                value="{{ application.credit_score if application else '' }}"
                 min="0"
-    max="100"
+    max="1000"
                required>
     </div>
 

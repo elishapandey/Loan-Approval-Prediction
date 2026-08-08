@@ -165,3 +165,23 @@ button:hover{
     font-size:14px;
     font-weight:500;
 }
+.alert{
+    padding:12px;
+    margin-bottom:15px;
+    border-radius:8px;
+    text-align:center;
+    font-size:14px;
+    font-weight:500;
+}
+
+.alert.success{
+    background:#d1fae5;
+    color:#065f46;
+    border:1px solid #10b981;
+}
+
+.alert.danger{
+    background:#fee2e2;
+    color:#991b1b;
+    border:1px solid #ef4444;
+}
