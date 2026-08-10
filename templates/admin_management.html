@@ -186,15 +186,19 @@
 
                 <td>
 
-                    {% if "APPROVED" in app.prediction %}
+                  {% if app.prediction == "Approved" %}
 
-                        <span class="approved">Approved</span>
+    <span class="approved">Approved</span>
 
-                    {% else %}
+{% elif app.prediction == "Rejected" %}
 
-                        <span class="rejected">Rejected</span>
+    <span class="rejected">Rejected</span>
 
-                    {% endif %}
+{% else %}
+
+    <span class="rejected">{{ app.prediction }}</span>
+
+{% endif %}
 
                 </td>
 

@@ -1322,3 +1322,19 @@ footer{
     color:#0b7a0b;
     border:1px solid #b5efb5;
 }
+.update-card {
+    text-decoration: none;
+    color: inherit;
+    cursor: pointer;
+}
+
+.update-card:hover {
+    text-decoration: none;
+    color: inherit;
+}
+
+.update-card .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}

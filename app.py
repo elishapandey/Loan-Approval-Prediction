@@ -1,4 +1,6 @@
 from flask import Flask, render_template, request, redirect, url_for, session,flash
+from datetime import datetime
+from bson.objectid import ObjectId
 import joblib
 import numpy as np
 import pandas as pd
@@ -13,16 +15,13 @@ load_dotenv()
 
 RESEND_API_KEY = os.getenv("RESEND_API_KEY")
 
-# Create Flask app first
 app = Flask(__name__)
 
-# Secret key for session
 app.secret_key = "loanapprovalsecretkey"
 
-# Initialize Bcrypt
 bcrypt = Bcrypt(app)
 
-# Load model and scaler
+
 model = joblib.load("model/model.pkl")
 scaler = joblib.load("model/scaler.pkl")
 
@@ -180,20 +179,41 @@ def login():
 
     return render_template("login.html")
 
-@app.route("/client/dashboard")
+@app.route('/client/dashboard')
 def client_dashboard():
 
-    application = loan_applications.find_one(
-        {"user_email": session["email"]}
-    )
+    if session.get("role") != "client":
+        return redirect(url_for("login"))
+
+   
 
     return render_template(
         "client_dashboard.html",
-        application=application
+        application=None,
+        edit_mode=False
     )
 
 
+@app.route('/edit_application')
+@app.route('/edit_application')
+def edit_application():
 
+    if session.get("role") != "client":
+        return redirect(url_for("login"))
+
+    application = loan_applications.find_one({
+        "user_email": session.get("email")
+    })
+
+    if not application:
+        flash("No previous application found.", "danger")
+        return redirect(url_for("client_dashboard"))
+
+    return render_template(
+        "client_dashboard.html",
+        application=application,
+        edit_mode=True
+    )
 
 @app.route("/history")
 def history():
@@ -246,10 +266,6 @@ def predict():
     try:
         from datetime import datetime
 
-        # =========================
-        # GET FORM DATA
-        # =========================
-
         person_age = float(request.form['person_age'])
         person_income = float(request.form['person_income'])
         person_emp_exp = float(request.form['person_emp_exp'])
@@ -269,9 +285,7 @@ def predict():
 
         print("Form data received successfully")
 
-        # =========================
-        # VALIDATION
-        # =========================
+    
 
         # Age
         if person_age < 18 or person_age > 100:
@@ -521,64 +535,30 @@ def predict():
         # SAVE TO MONGODB
         # =========================
 
-        insert_result = loan_applications.update_one(
-
-            {
-                "user_email": session["email"]
-            },
-
-            {
-                "$set": {
-
-                    "user_name": session.get("name"),
-                    "user_email": session.get("email"),
-
-                    "person_age": person_age,
-                    "person_income": person_income,
-                    "person_emp_exp": person_emp_exp,
-
-                    "loan_amount": loan_amnt,
-                    "interest_rate": loan_int_rate,
-
-                    "loan_percent_income":
-                        loan_percent_income,
-
-                    "credit_history_length":
-                        cb_person_cred_hist_length,
-
-                    "credit_score": credit_score,
-
-                    "gender": gender,
-                    "education": education,
-
-                    "home_ownership": ownership,
-                    "loan_intent": intent,
-
-                    "previous_default":
-                        previous_default,
-
-                    "prediction": result,
-
-                    "confidence": confidence,
-
-                    "created_at": datetime.now()
-                }
-            },
-
-            upsert=True
-        )
+        insert_result = loan_applications.insert_one({
+    "user_name": session.get("name"),
+    "user_email": session.get("email"),
+    "person_age": person_age,
+    "person_income": person_income,
+    "person_emp_exp": person_emp_exp,
+    "loan_amount": loan_amnt,
+    "interest_rate": loan_int_rate,
+    "loan_percent_income": loan_percent_income,
+    "credit_history_length": cb_person_cred_hist_length,
+    "credit_score": credit_score,
+    "gender": gender,
+    "education": education,
+    "home_ownership": ownership,
+    "loan_intent": intent,
+    "previous_default": previous_default,
+    "prediction": result,
+    "confidence": confidence,
+    "created_at": datetime.now()
+})
+        session["application_id"] = str(insert_result.inserted_id)
 
         print("MongoDB Saved Successfully")
-
-        print(
-            "Matched:",
-            insert_result.matched_count
-        )
-
-        print(
-            "Modified:",
-            insert_result.modified_count
-        )
+        print("Application ID:", insert_result.inserted_id)
 
         # =========================
         # RESULT PAGE
@@ -714,21 +694,418 @@ def update_profile():
         user=user
     )
 
-@app.route("/update_application")
+
+@app.route('/update_application', methods=['GET', 'POST'])
 def update_application():
 
-    if "email" not in session:
+    if session.get("role") != "client":
         return redirect(url_for("login"))
 
-    application = loan_applications.find_one(
-        {"user_email": session["email"]},
-        sort=[("created_at", -1)]
-    )
+    # ==========================================
+    # GET → LOAD EXISTING APPLICATION
+    # ==========================================
 
-    return render_template(
-    "client_dashboard.html",
-    application=application
-)
+    if request.method == "GET":
+
+        application = loan_applications.find_one({
+            "user_email": session.get("email")
+        })
+
+        if not application:
+            flash("No previous application found.", "danger")
+            return redirect(url_for("client_dashboard"))
+
+        return render_template(
+            "client_dashboard.html",
+            application=application,
+            edit_mode=True
+        )
+
+    # ==========================================
+    # POST → UPDATE EXISTING APPLICATION
+    # ==========================================
+
+    try:
+
+        application_id = request.form["application_id"]
+
+        # Find the exact application
+        application = loan_applications.find_one({
+            "_id": ObjectId(application_id),
+            "user_email": session.get("email")
+        })
+
+        if not application:
+            flash("Application not found.", "danger")
+            return redirect(url_for("client_dashboard"))
+
+        # ==========================================
+        # GET UPDATED FORM DATA
+        # ==========================================
+
+        person_age = float(request.form["person_age"])
+        person_income = float(request.form["person_income"])
+        person_emp_exp = float(request.form["person_emp_exp"])
+        loan_amnt = float(request.form["loan_amnt"])
+        loan_int_rate = float(request.form["loan_int_rate"])
+        loan_percent_income = float(
+            request.form["loan_percent_income"]
+        )
+
+        cb_person_cred_hist_length = float(
+            request.form["cb_person_cred_hist_length"]
+        )
+
+        credit_score = float(
+            request.form["credit_score"]
+        )
+
+        gender = request.form["gender"]
+        education = request.form["education"]
+        ownership = request.form["ownership"]
+        intent = request.form["intent"]
+        previous_default = request.form["default"]
+
+        # ==========================================
+        # VALIDATION
+        # ==========================================
+
+        if person_age < 18 or person_age > 100:
+
+            flash(
+                "Age must be between 18 and 100.",
+                "danger"
+            )
+
+            return redirect(
+                url_for("edit_application")
+            )
+
+        if person_income <= 1000:
+
+            flash(
+                "Annual income must be greater than 1000.",
+                "danger"
+            )
+
+            return redirect(
+                url_for("edit_application")
+            )
+
+        if loan_amnt <= 1000:
+
+            flash(
+                "Loan amount must be greater than 1000.",
+                "danger"
+            )
+
+            return redirect(
+                url_for("edit_application")
+            )
+
+        max_experience = person_age - 15
+
+        if person_emp_exp < 0 or person_emp_exp > max_experience:
+
+            flash(
+                f"Employment experience must be between 0 and "
+                f"{int(max_experience)} years for your age.",
+                "danger"
+            )
+
+            return redirect(
+                url_for("edit_application")
+            )
+
+        if credit_score < 0 or credit_score > 1000:
+
+            flash(
+                "Credit score must be between 0 and 1000.",
+                "danger"
+            )
+
+            return redirect(
+                url_for("edit_application")
+            )
+
+        if (
+            cb_person_cred_hist_length < 0
+            or cb_person_cred_hist_length > 100
+        ):
+
+            flash(
+                "Credit history length must be between 0 and 100 years.",
+                "danger"
+            )
+
+            return redirect(
+                url_for("edit_application")
+            )
+
+        if loan_int_rate < 0:
+
+            flash(
+                "Interest rate cannot be negative.",
+                "danger"
+            )
+
+            return redirect(
+                url_for("edit_application")
+            )
+
+        if loan_percent_income < 0 or loan_percent_income > 1:
+
+            flash(
+                "Loan percent income must be between 0 and 1.",
+                "danger"
+            )
+
+            return redirect(
+                url_for("edit_application")
+            )
+
+        # ==========================================
+        # ENCODING
+        # ==========================================
+
+        person_gender_male = 1 if gender == "male" else 0
+
+        person_education_Bachelor = (
+            1 if education == "Bachelor" else 0
+        )
+
+        person_education_Doctorate = (
+            1 if education == "Doctorate" else 0
+        )
+
+        person_education_High_School = (
+            1 if education == "High School" else 0
+        )
+
+        person_education_Master = (
+            1 if education == "Master" else 0
+        )
+
+        person_home_ownership_OTHER = (
+            1 if ownership == "OTHER" else 0
+        )
+
+        person_home_ownership_OWN = (
+            1 if ownership == "OWN" else 0
+        )
+
+        person_home_ownership_RENT = (
+            1 if ownership == "RENT" else 0
+        )
+
+        loan_intent_EDUCATION = (
+            1 if intent == "EDUCATION" else 0
+        )
+
+        loan_intent_HOMEIMPROVEMENT = (
+            1 if intent == "HOMEIMPROVEMENT" else 0
+        )
+
+        loan_intent_MEDICAL = (
+            1 if intent == "MEDICAL" else 0
+        )
+
+        loan_intent_PERSONAL = (
+            1 if intent == "PERSONAL" else 0
+        )
+
+        loan_intent_VENTURE = (
+            1 if intent == "VENTURE" else 0
+        )
+
+        previous_loan_defaults_on_file_Yes = int(
+            previous_default
+        )
+
+        # ==========================================
+        # FEATURE ARRAY
+        # ==========================================
+
+        features = [[
+
+            person_age,
+            person_income,
+            person_emp_exp,
+            loan_amnt,
+            loan_int_rate,
+            loan_percent_income,
+            cb_person_cred_hist_length,
+            credit_score,
+
+            person_gender_male,
+
+            person_education_Bachelor,
+            person_education_Doctorate,
+            person_education_High_School,
+            person_education_Master,
+
+            person_home_ownership_OTHER,
+            person_home_ownership_OWN,
+            person_home_ownership_RENT,
+
+            loan_intent_EDUCATION,
+            loan_intent_HOMEIMPROVEMENT,
+            loan_intent_MEDICAL,
+            loan_intent_PERSONAL,
+            loan_intent_VENTURE,
+
+            previous_loan_defaults_on_file_Yes
+
+        ]]
+
+        # ==========================================
+        # SCALING
+        # ==========================================
+
+        features = scaler.transform(features)
+
+        # ==========================================
+        # NEW PREDICTION
+        # ==========================================
+
+        prediction = model.predict(features)[0]
+
+        probability = model.predict_proba(features)[0]
+
+        confidence = round(
+            max(probability) * 100,
+            2
+        )
+
+        if prediction == 1:
+
+            prediction_result = "Approved"
+
+            result_text = (
+                f"✅ LOAN APPROVED "
+                f"({confidence}% Confidence)"
+            )
+
+        else:
+
+            prediction_result = "Rejected"
+
+            result_text = (
+                f"❌ LOAN REJECTED "
+                f"({confidence}% Confidence)"
+            )
+
+        print("New prediction:", prediction_result)
+        print("New confidence:", confidence)
+
+        # ==========================================
+        # UPDATE SAME MONGODB DOCUMENT
+        # ==========================================
+
+        update_result = loan_applications.update_one(
+
+            {
+                "_id": ObjectId(application_id),
+                "user_email": session.get("email")
+            },
+
+            {
+                "$set": {
+
+                    "person_age": person_age,
+                    "person_income": person_income,
+                    "person_emp_exp": person_emp_exp,
+
+                    "loan_amount": loan_amnt,
+                    "interest_rate": loan_int_rate,
+
+                    "loan_percent_income":
+                        loan_percent_income,
+
+                    "credit_history_length":
+                        cb_person_cred_hist_length,
+
+                    "credit_score": credit_score,
+
+                    "gender": gender,
+                    "education": education,
+
+                    "home_ownership": ownership,
+                    "loan_intent": intent,
+
+                    "previous_default":
+                        previous_default,
+
+                    "prediction":
+                        prediction_result,
+
+                    "confidence":
+                        confidence,
+
+                    "updated_at":
+                        datetime.now()
+                }
+            }
+        )
+
+        print("==============================")
+        print("APPLICATION UPDATED")
+        print("Matched:", update_result.matched_count)
+        print("Modified:", update_result.modified_count)
+        print("==============================")
+
+        if update_result.matched_count == 0:
+
+            flash(
+                "Application could not be updated.",
+                "danger"
+            )
+
+            return redirect(
+                url_for("client_dashboard")
+            )
+
+        flash(
+            "Application updated successfully.",
+            "success"
+        )
+
+        # ==========================================
+        # RESULT PAGE
+        # ==========================================
+
+        return render_template(
+
+            "result.html",
+
+            prediction_text=result_text,
+
+            confidence=confidence,
+
+            loan_amount=loan_amnt,
+
+            income=person_income,
+
+            credit_score=credit_score,
+
+            interest_rate=loan_int_rate
+        )
+
+    except Exception as e:
+
+        print("==============================")
+        print("UPDATE ERROR:")
+        print(e)
+        print("==============================")
+
+        flash(
+            f"Update error: {str(e)}",
+            "danger"
+        )
+
+        return redirect(
+            url_for("client_dashboard")
+        )
 
 if __name__ == "__main__":
     app.run(debug=True)

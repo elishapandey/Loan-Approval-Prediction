@@ -169,7 +169,17 @@ Fill in all applicant information.
     {% endif %}
 {% endwith %}
 
-<form action="{{ url_for('predict') }}" method="POST">
+<form action="{{ url_for('update_application') if edit_mode else url_for('predict') }}" method="POST">
+
+    {% if edit_mode and application %}
+        <input
+            type="hidden"
+            name="application_id"
+            value="{{ application._id }}"
+        >
+    {% endif %}
+
+    <!-- your existing fields -->
 
 <div class="grid">
 
@@ -202,6 +212,7 @@ Fill in all applicant information.
                name="person_emp_exp"
                value="{{ application.person_emp_exp if application else '' }}"
                  min="0"
+                 max="100"
                required>
     </div>
 
@@ -246,7 +257,7 @@ Fill in all applicant information.
                name="cb_person_cred_hist_length"
                value="{{ application.credit_history_length if application else '' }}"
                 min="0"
-    max="1000"
+    max="100"
                required>
     </div>
 
@@ -474,8 +485,7 @@ Fill in all applicant information.
     </a>
 
 </div>
-
-<a href="{{ url_for('update_application') }}" class="dashboard-card update-card">
+ <a href="{{ url_for('update_application') }}" class="dashboard-card update-card">
 
     <div class="icon">
         <i class="fa-solid fa-file-pen"></i>
@@ -496,7 +506,6 @@ Fill in all applicant information.
         </span>
 
     </div>
-
 
 </a>
     
