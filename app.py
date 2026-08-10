@@ -12,8 +12,9 @@ from dotenv import load_dotenv
 import os
 
 load_dotenv()
-
-RESEND_API_KEY = os.getenv("RESEND_API_KEY")
+BREVO_API_KEY = os.getenv("BREVO_API_KEY")
+BREVO_SENDER_EMAIL = os.getenv("BREVO_SENDER_EMAIL")
+BREVO_SENDER_NAME = os.getenv("BREVO_SENDER_NAME")
 
 app = Flask(__name__)
 
@@ -30,35 +31,102 @@ def generate_otp():
 
 def send_otp_email(receiver_email, otp):
 
-    url = "https://api.resend.com/emails"
+    try:
 
-    headers = {
-        "Authorization": f"Bearer {RESEND_API_KEY}",
-        "Content-Type": "application/json"
-    }
+        url = "https://api.brevo.com/v3/smtp/email"
 
-    payload = {
-        "from": "LoanPredict AI <onboarding@resend.dev>",
-        "to": [receiver_email],
-        "subject": "Verify Your LoanPredict AI Account",
-        "html": f"""
-        <h2>Email Verification</h2>
+        headers = {
+            "accept": "application/json",
+            "api-key": BREVO_API_KEY,
+            "content-type": "application/json"
+        }
 
-        <p>Your OTP is:</p>
+        data = {
+            "sender": {
+                "name": BREVO_SENDER_NAME,
+                "email": BREVO_SENDER_EMAIL
+            },
 
-        <h1>{otp}</h1>
+            "to": [
+                {
+                    "email": receiver_email
+                }
+            ],
 
-        <p>This OTP is valid for 5 minutes.</p>
-        """
-    }
+            "subject": "LoanPredict AI - Email Verification OTP",
 
-    response = requests.post(
-        url,
-        headers=headers,
-        json=payload
-    )
+            "htmlContent": f"""
+            <html>
+            <body>
 
-    return response.status_code == 200
+                <h2>LoanPredict AI</h2>
+
+                <p>Hello,</p>
+
+                <p>
+                    Thank you for registering with
+                    <strong>LoanPredict AI</strong>.
+                </p>
+
+                <p>
+                    Your verification OTP is:
+                </p>
+
+                <h1>{otp}</h1>
+
+                <p>
+                    Enter this OTP on the verification
+                    page to complete your registration.
+                </p>
+
+                <p>
+                    <strong>
+                    Please do not share this OTP with anyone.
+                    </strong>
+                </p>
+
+                <br>
+
+                <p>
+                    Regards,<br>
+                    LoanPredict AI Team
+                </p>
+
+            </body>
+            </html>
+            """
+        }
+
+        response = requests.post(
+            url,
+            headers=headers,
+            json=data,
+            timeout=10
+        )
+
+        print("========== BREVO ==========")
+        print("STATUS:", response.status_code)
+        print("RESPONSE:", response.text)
+        print("============================")
+
+        if response.status_code in [200, 201, 202]:
+
+            print(
+                "OTP sent successfully to:",
+                receiver_email
+            )
+
+            return True
+
+        return False
+
+    except Exception as e:
+
+        print("========== BREVO ERROR ==========")
+        print(e)
+        print("=================================")
+
+        return False
 
 @app.route('/')
 def home():
@@ -68,56 +136,87 @@ def home():
 @app.route("/register", methods=["GET", "POST"])
 def register():
 
+    print("========== REGISTER START ==========")
+
     if request.method == "POST":
 
-        name = request.form["name"]
-        email = request.form["email"].lower()
-        password = request.form["password"]
-        confirm = request.form["confirm_password"]
+        try:
+            print("Register route reached")
 
-        # Password check
-        if password != confirm:
-            flash("Passwords do not match", "danger")
-            return redirect(url_for("register"))
-        # Existing email check
-        if users.find_one({"email": email}):
-            return render_template(
-                "register.html",
-                message="Email already exists"
+            name = request.form["name"]
+            email = request.form["email"]
+            password = request.form["password"]
+
+            print("Form data received")
+            print("Email:", email)
+
+            # =========================
+            # CHECK MONGODB
+            # =========================
+
+            existing_user = users.find_one({"email": email})
+
+            print("MongoDB check completed")
+
+            if existing_user:
+                flash("Email already registered.", "danger")
+                return redirect(url_for("register"))
+
+            # =========================
+            # GENERATE OTP
+            # =========================
+
+            otp = generate_otp()
+
+            print("Generated OTP:", otp)
+
+            # =========================
+            # SEND OTP
+            # =========================
+
+            success = send_otp_email(email, otp)
+
+            print("OTP send result:", success)
+
+            if not success:
+
+                flash(
+                    "Failed to send OTP. Please try again.",
+                    "danger"
+                )
+
+                return redirect(url_for("register"))
+
+            # =========================
+            # STORE OTP IN SESSION
+            # =========================
+
+            session["otp"] = otp
+            session["otp_email"] = email
+            session["register_name"] = name
+            session["register_password"] = password
+
+            print("OTP stored in session")
+
+            print("========== REGISTER END ==========")
+
+            return redirect(url_for("verify_otp"))
+
+        except Exception as e:
+
+            print("========== REGISTER ERROR ==========")
+            print(type(e).__name__)
+            print(str(e))
+            print("====================================")
+
+            flash(
+                f"Registration error: {str(e)}",
+                "danger"
             )
 
-        # Hash password
-        hashed_password = bcrypt.generate_password_hash(password).decode("utf-8")
-
-        # Generate OTP
-        otp = generate_otp()
-        print("Generated OTP:", otp)
-        # Save temporarily in session
-        session["otp"] = otp
-
-        session["temp_user"] = {
-            "name": name,
-            "email": email,
-            "password": hashed_password,
-            "role": "client"
-        }
-        print("Calling send_otp_email()...")
-
-        success = send_otp_email(email, otp)
-
-        print("Success =", success)
-
-
-        # Send OTP email
-        success = send_otp_email(email, otp)
-
-        if success:
-            flash("OTP has been sent to your email.", "success")
-            return redirect(url_for("verify_otp"))
-        else:
-            flash("Unable to send OTP. Please try again.", "danger")
             return redirect(url_for("register"))
 
+    # GET request
     return render_template("register.html")
 
 @app.route("/verify", methods=["GET", "POST"])
