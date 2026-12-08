@@ -18,7 +18,7 @@ BREVO_SENDER_NAME = os.getenv("BREVO_SENDER_NAME")
 
 app = Flask(__name__)
 
-app.secret_key = "loanapprovalsecretkey"
+app.secret_key = os.getenv("SECRET_KEY")
 
 bcrypt = Bcrypt(app)
 
@@ -219,30 +219,41 @@ def register():
     # GET request
     return render_template("register.html")
 
+
 @app.route("/verify", methods=["GET", "POST"])
 def verify_otp():
-
     if request.method == "POST":
-
         entered_otp = request.form["otp"]
 
         if entered_otp == session.get("otp"):
 
-            user = session.get("temp_user")
+            # Retrieve registration details from session
+            name = session.get("register_name")
+            email = session.get("otp_email")
+            password = session.get("register_password")
 
+            # Check whether registration data still exists
+            if not all([name, email, password]):
+                flash("Registration session expired. Please register again.", "danger")
+                return redirect(url_for("register"))
+
+            # Hash password before saving
+            hashed_password = bcrypt.generate_password_hash(password).decode("utf-8")
+
+            # Save verified user in MongoDB
             users.insert_one({
-                "name": user["name"],
-                "email": user["email"],
-                "password": user["password"],
-                "role": user["role"],
+                "name": name,
+                "email": email,
+                "password": hashed_password,
+                "role": "client",
                 "verified": True
             })
 
-            session.pop("otp", None)
-            session.pop("temp_user", None)
+            # Clear registration session data
+            for key in ("otp", "otp_email", "register_name", "register_password"):
+                session.pop(key, None)
 
             flash("Email verified successfully!", "success")
-
             return redirect(url_for("login"))
 
         flash("Invalid OTP!", "danger")
@@ -284,7 +295,7 @@ def client_dashboard():
     if session.get("role") != "client":
         return redirect(url_for("login"))
 
-   
+
 
     return render_template(
         "client_dashboard.html",
@@ -357,13 +368,18 @@ def view_users():
     return render_template('view_users.html')
 
 print("Predict route called")
+
+
 @app.route('/predict', methods=['POST'])
 def predict():
-
-    print("====== INSIDE PREDICT ROUTE ======")
+    print("\n========== PREDICT ROUTE STARTED ==========")
 
     try:
         from datetime import datetime
+
+        # =========================
+        # GET FORM DATA
+        # =========================
 
         person_age = float(request.form['person_age'])
         person_income = float(request.form['person_income'])
@@ -382,116 +398,66 @@ def predict():
         intent = request.form['intent']
         previous_default = request.form['default']
 
-        print("Form data received successfully")
+        print("\n========== FORM DATA ==========")
+        print("Age:", person_age)
+        print("Income:", person_income)
+        print("Employment experience:", person_emp_exp)
+        print("Loan amount:", loan_amnt)
+        print("Interest rate:", loan_int_rate)
+        print("Loan percent income:", loan_percent_income)
+        print("Credit history:", cb_person_cred_hist_length)
+        print("Credit score:", credit_score)
+        print("Gender:", gender)
+        print("Education:", education)
+        print("Ownership:", ownership)
+        print("Intent:", intent)
+        print("Previous default:", previous_default)
 
-    
+        # =========================
+        # VALIDATION
+        # =========================
 
-        # Age
         if person_age < 18 or person_age > 100:
-            print("Age validation triggered")
+            print("STOPPED: Age validation")
+            flash("Age must be between 18 and 100.", "danger")
+            return redirect(url_for("client_dashboard") + "#predict")
 
-            flash(
-                "Age must be between 18 and 100.",
-                "danger"
-            )
-
-            return redirect(
-                url_for("client_dashboard") + "#predict"
-            )
-
-        # Income
         if person_income <= 1000:
-            print("Income validation triggered")
+            print("STOPPED: Income validation")
+            flash("Annual income must be greater than 1000.", "danger")
+            return redirect(url_for("client_dashboard") + "#predict")
 
-            flash(
-                "Annual income must be greater than 1000.",
-                "danger"
-            )
-
-            return redirect(
-                url_for("client_dashboard") + "#predict"
-            )
-
-        # Loan amount
         if loan_amnt <= 1000:
-            print("Loan amount validation triggered")
+            print("STOPPED: Loan amount validation")
+            flash("Loan amount must be greater than 1000.", "danger")
+            return redirect(url_for("client_dashboard") + "#predict")
 
-            flash(
-                "Loan amount must be greater than 1000.",
-                "danger"
-            )
+        if person_emp_exp < 0:
+            print("STOPPED: Employment experience validation")
+            flash("Employment experience cannot be negative.", "danger")
+            return redirect(url_for("client_dashboard") + "#predict")
 
-            return redirect(
-                url_for("client_dashboard") + "#predict"
-            )
-
-        # Employment experience
-        max_experience = person_age - 15
-
-        if person_emp_exp < 0 or person_emp_exp > max_experience:
-            print("Employment experience validation triggered")
-
-            flash(
-                f"Employment experience must be between 0 and "
-                f"{int(max_experience)} years for your age.",
-                "danger"
-            )
-
-            return redirect(
-                url_for("client_dashboard") + "#predict"
-            )
-
-        # Credit score
         if credit_score < 0 or credit_score > 1000:
-            print("Credit score validation triggered")
+            print("STOPPED: Credit score validation")
+            flash("Credit score must be between 0 and 1000.", "danger")
+            return redirect(url_for("client_dashboard") + "#predict")
 
-            flash(
-                "Credit score must be between 0 and 1000.",
-                "danger"
-            )
-
-            return redirect(
-                url_for("client_dashboard") + "#predict"
-            )
-
-        # Credit history
         if cb_person_cred_hist_length < 0 or cb_person_cred_hist_length > 100:
-            print("Credit history validation triggered")
+            print("STOPPED: Credit history validation")
+            flash("Credit history length must be between 0 and 100 years.", "danger")
+            return redirect(url_for("client_dashboard") + "#predict")
 
-            flash(
-                "Credit history length must be between 0 and 100 years.",
-                "danger"
-            )
-
-            return redirect(
-                url_for("client_dashboard") + "#predict"
-            )
-
-        # Interest rate
         if loan_int_rate < 0:
-            print("Interest rate validation triggered")
+            print("STOPPED: Interest rate validation")
+            flash("Interest rate cannot be negative.", "danger")
+            return redirect(url_for("client_dashboard") + "#predict")
 
-            flash(
-                "Interest rate cannot be negative.",
-                "danger"
-            )
-
-            return redirect(
-                url_for("client_dashboard") + "#predict"
-            )
-
-        # Loan percent income
         if loan_percent_income < 0 or loan_percent_income > 1:
-            print("Loan percent income validation triggered")
+            print("STOPPED: Loan percent income validation")
+            flash("Loan percent income must be between 0 and 1.", "danger")
+            return redirect(url_for("client_dashboard") + "#predict")
 
-            flash(
-                "Loan percent income must be between 0 and 1.",
-                "danger"
-            )
-
-            return redirect(
-                url_for("client_dashboard") + "#predict"
-            )
+        print("\nAll validations passed.")
 
         # =========================
         # ENCODING
@@ -499,55 +465,20 @@ def predict():
 
         person_gender_male = 1 if gender == "male" else 0
 
-        person_education_Bachelor = (
-            1 if education == "Bachelor" else 0
-        )
+        person_education_Bachelor = 1 if education == "Bachelor" else 0
+        person_education_Doctorate = 1 if education == "Doctorate" else 0
+        person_education_High_School = 1 if education == "High School" else 0
+        person_education_Master = 1 if education == "Master" else 0
 
-        person_education_Doctorate = (
-            1 if education == "Doctorate" else 0
-        )
+        person_home_ownership_OTHER = 1 if ownership == "OTHER" else 0
+        person_home_ownership_OWN = 1 if ownership == "OWN" else 0
+        person_home_ownership_RENT = 1 if ownership == "RENT" else 0
 
-        person_education_High_School = (
-            1 if education == "High School" else 0
-        )
-
-        person_education_Master = (
-            1 if education == "Master" else 0
-        )
-
-        # Home ownership
-        person_home_ownership_OTHER = (
-            1 if ownership == "OTHER" else 0
-        )
-
-        person_home_ownership_OWN = (
-            1 if ownership == "OWN" else 0
-        )
-
-        person_home_ownership_RENT = (
-            1 if ownership == "RENT" else 0
-        )
-
-        # Loan intent
-        loan_intent_EDUCATION = (
-            1 if intent == "EDUCATION" else 0
-        )
-
-        loan_intent_HOMEIMPROVEMENT = (
-            1 if intent == "HOMEIMPROVEMENT" else 0
-        )
-
-        loan_intent_MEDICAL = (
-            1 if intent == "MEDICAL" else 0
-        )
-
-        loan_intent_PERSONAL = (
-            1 if intent == "PERSONAL" else 0
-        )
-
-        loan_intent_VENTURE = (
-            1 if intent == "VENTURE" else 0
-        )
+        loan_intent_EDUCATION = 1 if intent == "EDUCATION" else 0
+        loan_intent_HOMEIMPROVEMENT = 1 if intent == "HOMEIMPROVEMENT" else 0
+        loan_intent_MEDICAL = 1 if intent == "MEDICAL" else 0
+        loan_intent_PERSONAL = 1 if intent == "PERSONAL" else 0
+        loan_intent_VENTURE = 1 if intent == "VENTURE" else 0
 
         previous_loan_defaults_on_file_Yes = int(previous_default)
 
@@ -556,7 +487,6 @@ def predict():
         # =========================
 
         features = [[
-
             person_age,
             person_income,
             person_emp_exp,
@@ -565,68 +495,49 @@ def predict():
             loan_percent_income,
             cb_person_cred_hist_length,
             credit_score,
-
             person_gender_male,
-
             person_education_Bachelor,
             person_education_Doctorate,
             person_education_High_School,
             person_education_Master,
-
             person_home_ownership_OTHER,
             person_home_ownership_OWN,
             person_home_ownership_RENT,
-
             loan_intent_EDUCATION,
             loan_intent_HOMEIMPROVEMENT,
             loan_intent_MEDICAL,
             loan_intent_PERSONAL,
             loan_intent_VENTURE,
-
             previous_loan_defaults_on_file_Yes
         ]]
 
-        print("Feature array created")
+        print("\nFeature array created.")
+        print("Number of features:", len(features[0]))
 
         # =========================
         # SCALING
         # =========================
 
         features = scaler.transform(features)
-
-        print("Features scaled")
+        print("Features scaled successfully.")
 
         # =========================
         # PREDICTION
         # =========================
 
         prediction = model.predict(features)[0]
-
         probability = model.predict_proba(features)[0]
 
-        confidence = round(
-            max(probability) * 100,
-            2
-        )
+        confidence = round(max(probability) * 100, 2)
 
         if prediction == 1:
-
             result = "Approved"
-
-            result_text = (
-                f"✅ LOAN APPROVED "
-                f"({confidence}% Confidence)"
-            )
-
+            result_text = f"LOAN APPROVED ({confidence}% Confidence)"
         else:
-
             result = "Rejected"
+            result_text = f"LOAN REJECTED ({confidence}% Confidence)"
 
-            result_text = (
-                f"❌ LOAN REJECTED "
-                f"({confidence}% Confidence)"
-            )
-
+        print("\n========== MODEL RESULT ==========")
         print("Prediction:", result)
         print("Confidence:", confidence)
 
@@ -635,68 +546,66 @@ def predict():
         # =========================
 
         insert_result = loan_applications.insert_one({
-    "user_name": session.get("name"),
-    "user_email": session.get("email"),
-    "person_age": person_age,
-    "person_income": person_income,
-    "person_emp_exp": person_emp_exp,
-    "loan_amount": loan_amnt,
-    "interest_rate": loan_int_rate,
-    "loan_percent_income": loan_percent_income,
-    "credit_history_length": cb_person_cred_hist_length,
-    "credit_score": credit_score,
-    "gender": gender,
-    "education": education,
-    "home_ownership": ownership,
-    "loan_intent": intent,
-    "previous_default": previous_default,
-    "prediction": result,
-    "confidence": confidence,
-    "created_at": datetime.now()
-})
+            "user_name": session.get("name"),
+            "user_email": session.get("email"),
+            "person_age": person_age,
+            "person_income": person_income,
+            "person_emp_exp": person_emp_exp,
+            "loan_amount": loan_amnt,
+            "interest_rate": loan_int_rate,
+            "loan_percent_income": loan_percent_income,
+            "credit_history_length": cb_person_cred_hist_length,
+            "credit_score": credit_score,
+            "gender": gender,
+            "education": education,
+            "home_ownership": ownership,
+            "loan_intent": intent,
+            "previous_default": previous_default,
+            "prediction": result,
+            "confidence": confidence,
+            "created_at": datetime.now()
+        })
+
         session["application_id"] = str(insert_result.inserted_id)
 
-        print("MongoDB Saved Successfully")
+        print("MongoDB saved successfully.")
         print("Application ID:", insert_result.inserted_id)
 
         # =========================
         # RESULT PAGE
         # =========================
 
+        print("Opening result.html")
+
         return render_template(
-
             "result.html",
-
             prediction_text=result_text,
-
             confidence=confidence,
-
             loan_amount=loan_amnt,
-
             income=person_income,
-
             credit_score=credit_score,
-
             interest_rate=loan_int_rate
         )
 
     except Exception as e:
-
-        print("================================")
-        print("ERROR IN PREDICT ROUTE:")
-        print(e)
-        print("================================")
+        print("\n========== PREDICTION ERROR ==========")
+        print(type(e).__name__, ":", str(e))
+        import traceback
+        traceback.print_exc()
 
         flash(
             f"Prediction error: {str(e)}",
             "danger"
         )
 
-        return redirect(
-            url_for("client_dashboard") + "#predict"
-        )
+        return redirect(url_for("client_dashboard") + "#predict")
 
- 
+
+
+
+
+
+
 
 @app.route("/admin/management")
 def admin_management():
